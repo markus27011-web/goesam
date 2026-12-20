@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2D2B26">
+<title>GÖSAM Familienzentrale</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  html,body{margin:0;height:100%;background:#2D2B26;color:#F7F4EB;font-family:system-ui,sans-serif}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+</style>
+</head>
+<body>
+<!-- Startseite fürs Handy-Icon: zeigt die Google-Apps-Script-Web-App unverändert im Rahmen. Daten bleiben bei Google. -->
+<iframe id="app" title="GÖSAM Familienzentrale" allow="clipboard-write"></iframe>
+<script>
+  const APP = 'https://script.google.com/macros/s/AKfycbyxp-XZ6kfns5ZkURK1cgMRVGXvSHHi4zCUj9kV4XWX0iyBbCKWji_56u77XubOZdCp/exec';
+  const seite = new URLSearchParams(location.search).get('seite');
+  const ziel = APP + (seite ? '?seite=' + encodeURIComponent(seite) : '');
+  document.getElementById('app').src = ziel;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
