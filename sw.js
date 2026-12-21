@@ -1,6 +1,6 @@
 // Service Worker der GÖSAM-Startseite: speichert nur die Startseite und die Icons, nie Kalender- oder Einkaufsdaten.
 // Die Startseite selbst muss offline starten können (Einkauf ohne Netz); die Liste liegt im localStorage der Seite.
-const CACHE = 'goesam-start-v2';           // bei jeder neuen Version hochzählen
+const CACHE = 'goesam-start-v3';           // bei jeder neuen Version hochzählen
 const DATEIEN = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
