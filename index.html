@@ -65,13 +65,17 @@ const schreiben = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); 
 const kennung = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
 let port = null, verbunden = false, appGeladen = false, pilleUhr = null;
-const seite = new URLSearchParams(location.search).get('seite');
+const suche = new URLSearchParams(location.search);
+const seite = suche.get('seite');
+/* „Teilen → GÖSAM“ (Android-Teilen-Menü): den ersten Web-Link aus Link, Text oder Titel an die Küche weitergeben. */
+const geteilt = (() => { const m = /https?:\/\/[^\s<>"'`]+/i.exec([suche.get('url'), suche.get('text'), suche.get('title')].filter(Boolean).join(' ')); return m ? m[0].replace(/[).,;!?]+$/, '').slice(0, 1990) : ''; })();
+if (suche.has('url') || suche.has('text') || suche.has('title')) history.replaceState(null, '', location.pathname);   // beim Neuladen nicht nochmal übernehmen
 
 /* ---------- GÖSAM im Rahmen ---------- */
 function appLaden() {
   $('off').hidden = true;
   appGeladen = true; verbunden = false;
-  $('app').src = APP + (seite ? '?seite=' + encodeURIComponent(seite) : '');
+  $('app').src = APP + (geteilt ? '?seite=koch&teilen=' + encodeURIComponent(geteilt) : seite ? '?seite=' + encodeURIComponent(seite) : '');
   clearTimeout(pilleUhr);
   pilleUhr = setTimeout(() => { if (!verbunden && lesen(SP_STAND, null)) pille('GÖSAM lädt nicht?'); }, 15000);
 }
