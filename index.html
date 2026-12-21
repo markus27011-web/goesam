@@ -9,19 +9,154 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
-  html,body{margin:0;height:100%;background:#2D2B26;color:#F7F4EB;font-family:system-ui,sans-serif}
+  :root{--bg:#2D2B26;--box:#3A3731;--line:#57524A;--ink:#F7F4EB;--muted:#B9B2A4;--k:#2BB8AE;--k-ink:#032B2C;--warn:#E7CA91}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+  button,input{font:inherit;color:inherit}
+  .btn{border:1px solid var(--line);background:var(--box);border-radius:10px;padding:10px 14px;cursor:pointer;min-height:44px}
+  .prim{background:var(--k);border-color:var(--k);color:var(--k-ink);font-weight:600}
+  /* Hinweis, wenn GÖSAM nicht lädt */
+  .pille{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;display:flex;gap:8px;align-items:center;
+    background:#1F1D19;border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px #0008;max-width:calc(100% - 24px)}
+  .pille span{font-size:14px;color:var(--muted)}
+  .pille[hidden]{display:none}
+  /* Einkauf ohne Netz */
+  #off{position:fixed;inset:0;overflow:auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));z-index:4;background:var(--bg)}
+  #off[hidden]{display:none}
+  .wrap{max-width:640px;margin:0 auto}
+  h1{font-size:26px;margin:6px 0 2px}
+  .sub{color:var(--muted);margin:0 0 12px;font-size:14px}
+  .note{border:1px solid var(--warn);color:var(--warn);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+  .box{background:var(--box);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 12px}
+  .neu{display:flex;gap:8px}
+  .neu input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+  h3{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}
+  h3:first-child{margin-top:0}
+  .z{display:flex;align-items:center;gap:12px;min-height:48px;border-bottom:1px solid #4A463F}
+  .z:last-child{border-bottom:0}
+  .haken{width:28px;height:28px;flex:none;border:2px solid var(--k);border-radius:8px;background:transparent;cursor:pointer;padding:0}
+  .z.ok .haken{background:var(--k)}
+  .z.ok .haken::after{content:"✓";color:var(--k-ink);font-weight:700}
+  .name{flex:1}
+  .z.ok .name{text-decoration:line-through;color:var(--muted)}
+  .m{color:var(--muted);white-space:nowrap}
+  .klein{font-size:13px;color:var(--muted)}
+  .lnk{background:none;border:0;color:var(--k);text-decoration:underline;cursor:pointer;padding:6px 0;min-height:32px}
+  .unten{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 </style>
 </head>
 <body>
-<!-- Startseite fürs Handy-Icon: zeigt die Google-Apps-Script-Web-App unverändert im Rahmen. Daten bleiben bei Google. -->
+<!-- Startseite fürs Handy-Icon: zeigt die Google-Apps-Script-Web-App im Rahmen. Daten bleiben bei Google.
+     Einzige Ausnahme: die letzte Einkaufsliste und unterwegs abgehakte Artikel liegen NUR auf diesem Handy (localStorage),
+     damit die Liste im Geschäft ohne Netz geht. Nichts davon landet im Repository. -->
 <iframe id="app" title="GÖSAM Familienzentrale" allow="clipboard-write"></iframe>
+<div class="pille" id="pille" hidden><span id="pilleT">GÖSAM lädt nicht?</span><button class="btn prim" id="pilleB">Einkauf ohne Netz</button></div>
+<section id="off" hidden aria-live="polite"><div class="wrap" id="offI"></div></section>
 <script>
-  const APP = 'https://script.google.com/macros/s/AKfycbyxp-XZ6kfns5ZkURK1cgMRVGXvSHHi4zCUj9kV4XWX0iyBbCKWji_56u77XubOZdCp/exec';
-  const seite = new URLSearchParams(location.search).get('seite');
-  const ziel = APP + (seite ? '?seite=' + encodeURIComponent(seite) : '');
-  document.getElementById('app').src = ziel;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+'use strict';
+const APP = 'https://script.google.com/macros/s/AKfycbyxp-XZ6kfns5ZkURK1cgMRVGXvSHHi4zCUj9kV4XWX0iyBbCKWji_56u77XubOZdCp/exec';
+const APP_URSPRUNG = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;   // dort läuft der Inhalt der Apps-Script-Seite
+const SP_STAND = 'goesam_off_stand', SP_WS = 'goesam_off_warteschlange';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const lesen = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (x) { return d; } };
+const schreiben = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (x) { /* Speicher voll oder gesperrt */ } };
+const kennung = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+
+let port = null, verbunden = false, appGeladen = false, pilleUhr = null;
+const seite = new URLSearchParams(location.search).get('seite');
+
+/* ---------- GÖSAM im Rahmen ---------- */
+function appLaden() {
+  $('off').hidden = true;
+  appGeladen = true; verbunden = false;
+  $('app').src = APP + (seite ? '?seite=' + encodeURIComponent(seite) : '');
+  clearTimeout(pilleUhr);
+  pilleUhr = setTimeout(() => { if (!verbunden && lesen(SP_STAND, null)) pille('GÖSAM lädt nicht?'); }, 15000);
+}
+function pille(text) { $('pilleT').textContent = text; $('pille').hidden = false; }
+$('pilleB').onclick = () => { $('pille').hidden = true; offlineZeigen(); };
+
+/* Die Einkaufsliste in GÖSAM meldet sich mit einem eigenen Kanal (nur von Googles Apps-Script-Adresse angenommen). */
+window.addEventListener('message', e => {
+  if (!APP_URSPRUNG.test(e.origin) || !e.data || e.data.goesam !== 'hallo' || !e.ports || !e.ports[0]) return;
+  port = e.ports[0]; verbunden = true;
+  clearTimeout(pilleUhr); $('pille').hidden = true;
+  port.onmessage = m => nachricht(m.data || {});
+  warteschlangeSchicken();
+});
+function nachricht(m) {
+  if (m.typ === 'stand' && Array.isArray(m.zeilen)) schreiben(SP_STAND, { zeilen: m.zeilen.slice(0, 500), reihe: m.reihe, zeit: m.zeit, wer: m.wer });
+  if (m.typ === 'gebucht' && Array.isArray(m.ids)) {
+    const weg = new Set(m.ids);
+    schreiben(SP_WS, lesen(SP_WS, []).filter(o => !weg.has(o.id)));
+    if (!$('off').hidden) offlineZeichnen();
+  }
+}
+function warteschlangeSchicken() {
+  const ws = lesen(SP_WS, []);
+  if (port && ws.length) port.postMessage({ typ: 'warteschlange', ops: ws });
+}
+
+/* ---------- Einkauf ohne Netz ---------- */
+function offlineZeigen() {
+  $('pille').hidden = true; $('off').hidden = false;
+  offlineZeichnen();
+}
+function offlineZeichnen() {
+  const st = lesen(SP_STAND, null), ws = lesen(SP_WS, []);
+  const gekauft = new Map(ws.filter(o => o.typ === 'kauf').map(o => [o.key, o.id]));
+  const neu = ws.filter(o => o.typ === 'dazuText');
+  const online = navigator.onLine;
+  const wann = st && st.zeit ? new Date(st.zeit).toLocaleString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  let h = `<h1>Einkauf</h1><p class="sub">${online ? 'Verbindung ist wieder da.' : 'Ohne Netz'}${wann ? ' · Liste vom ' + esc(wann) : ''}</p>`;
+  if (ws.length) h += `<div class="note">${ws.length === 1 ? '1 Änderung wartet und wird' : ws.length + ' Änderungen warten und werden'} beim nächsten Öffnen von GÖSAM mit Netz gespeichert.</div>`;
+  h += `<div class="box"><div class="neu"><input id="neuT" placeholder="z. B. 2 Paprika, Brot" maxlength="400" enterkeyhint="done" autocomplete="off" aria-label="Artikel hinzufügen"><button class="btn prim" id="neuB">+ Dazu</button></div>
+    ${neu.length ? `<div style="margin-top:8px">${neu.map(o => `<div class="z"><span class="name">${esc(o.text)} <span class="klein">(neu)</span></span><button class="lnk" data-weg="${esc(o.id)}">Weg</button></div>`).join('')}</div>` : ''}</div>`;
+  if (!st) h += '<div class="box"><p>Auf diesem Handy ist noch keine Einkaufsliste gespeichert. Sie wird gemerkt, sobald GÖSAM einmal mit Netz über dieses Symbol geöffnet war.</p></div>';
+  else if (!st.zeilen.length) h += '<div class="box"><p>Beim letzten Stand war alles besorgt.</p></div>';
+  else {
+    const reihe = (st.reihe || []).concat(['Sonstiges']);
+    const gruppen = [...new Set(reihe.concat(st.zeilen.map(z => z.abteilung)))].map(a => [a, st.zeilen.filter(z => z.abteilung === a)]).filter(g => g[1].length);
+    h += `<div class="box">${gruppen.map(([a, zs]) => `<h3>${esc(a)}</h3>${zs.map(z => {
+      const ok = gekauft.has(z.key);
+      return `<div class="z${ok ? ' ok' : ''}"><button class="haken" data-k="${esc(z.key)}" aria-pressed="${ok}" aria-label="${esc(z.name)} ${ok ? 'nicht abhaken' : 'abhaken'}"></button><span class="name">${esc(z.name)}</span><span class="m">${esc(z.text)}</span></div>`;
+    }).join('')}`).join('')}</div>`;
+  }
+  h += `<div class="unten">${online ? '<button class="btn prim" id="zurueck">GÖSAM öffnen und speichern</button>' : '<button class="btn" id="zurueck">GÖSAM trotzdem versuchen</button>'}</div>
+    <p class="klein">Abgehakt wird die angezeigte Menge, genau wie in GÖSAM. Rückgängig geht hier, solange noch nichts gespeichert ist.</p>`;
+  $('offI').innerHTML = h;
+}
+function dazu() {
+  const f = $('neuT'), t = (f.value || '').trim();
+  if (!t) return;
+  const ws = lesen(SP_WS, []); ws.push({ id: kennung(), typ: 'dazuText', text: t.slice(0, 400) }); schreiben(SP_WS, ws);
+  offlineZeichnen(); $('neuT').focus();
+}
+$('off').addEventListener('click', e => {
+  const t = e.target;
+  if (t.id === 'neuB') return dazu();
+  if (t.id === 'zurueck') return appLaden();
+  if (t.dataset.weg) { schreiben(SP_WS, lesen(SP_WS, []).filter(o => o.id !== t.dataset.weg)); return offlineZeichnen(); }
+  if (t.dataset.k) {
+    const st = lesen(SP_STAND, null), z = st && st.zeilen.find(x => x.key === t.dataset.k); if (!z) return;
+    let ws = lesen(SP_WS, []);
+    const da = ws.find(o => o.typ === 'kauf' && o.key === z.key);
+    if (da) ws = ws.filter(o => o !== da);                                    // noch nicht gespeichert: einfach zurücknehmen
+    else ws.push({ id: kennung(), typ: 'kauf', key: z.key, name: z.name, menge: z.menge, manuell: z.manuell, mark: z.mark || null, frei: !!z.frei });
+    schreiben(SP_WS, ws); offlineZeichnen();
+  }
+});
+$('off').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'neuT') { e.preventDefault(); dazu(); } });
+
+/* Netz weg, während GÖSAM offen ist: die Liste in GÖSAM selbst arbeitet weiter. Nur ein Knopf für den Notfall. */
+window.addEventListener('offline', () => { if ($('off').hidden && lesen(SP_STAND, null)) pille('Kein Netz.'); });
+window.addEventListener('online', () => { $('pille').hidden = true; if (!$('off').hidden) offlineZeichnen(); else if (!appGeladen) appLaden(); });
+
+/* Start: ohne Netz gleich die gespeicherte Liste, sonst GÖSAM. */
+if (!navigator.onLine && lesen(SP_STAND, null)) offlineZeigen(); else appLaden();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
